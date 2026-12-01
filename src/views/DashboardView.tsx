@@ -152,7 +152,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       fetchSummary(selectedMonth);
       setTimeout(() => setQuickSmsSuccess(null), 4000);
     } catch (err: any) {
-      alert(err?.message || (isEn ? 'Failed to log expense' : 'خرچ درج نہیں ہو سکا'));
+      setError(err?.message || (isEn ? 'Failed to log expense' : 'خرچ درج نہیں ہو سکا'));
     }
   };
 
@@ -161,7 +161,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       await api.payBill(billId, true, 'Cash');
       fetchSummary(selectedMonth);
     } catch (err: any) {
-      alert(err.message || (isEn ? 'Failed to pay bill' : 'بل ادا نہیں ہو سکا'));
+      setError(err?.message || (isEn ? 'Failed to pay bill' : 'بل ادا نہیں ہو سکا'));
     }
   };
 
@@ -170,6 +170,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     if (!quickSmsText.trim()) return;
     setQuickSmsProcessing(true);
     setQuickSmsSuccess(null);
+    setError(null);
     try {
       const res = await api.simulateSms(quickSmsText, user.phone_number);
       if (res.success) {
@@ -182,7 +183,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         setTimeout(() => setQuickSmsSuccess(null), 5000);
       }
     } catch (err: any) {
-      alert(err.message || (isEn ? 'Failed to process SMS' : 'ایس ایم ایس پروسیس نہیں ہو سکا'));
+      setError(err.message || (isEn ? 'Failed to process SMS' : 'ایس ایم ایس پروسیس نہیں ہو سکا'));
     } finally {
       setQuickSmsProcessing(false);
     }
@@ -378,6 +379,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </button>
         </div>
       </div>
+
+      {error && (
+        <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-center justify-between gap-3">
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => setError(null)}
+            className="text-[11px] font-bold text-rose-700 hover:underline shrink-0"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {/* Live App Users & Activity Counter */}
       {usageStats && (

@@ -20,7 +20,22 @@ export interface User {
   plan_expires_at?: string;
   phone_number?: string;
   sms_webhook_token?: string;
+  auth_provider?: 'local' | 'google' | 'hybrid';
+  email_verified?: boolean;
+  google_sub?: string;
+  avatar_url?: string;
+  token_version?: number;
   last_active_at?: string;
+  created_at: string;
+}
+
+export interface PasswordResetRecord {
+  id: string;
+  user_id: string;
+  email: string;
+  token_hash: string;
+  expires_at: string;
+  used_at?: string;
   created_at: string;
 }
 
@@ -211,6 +226,7 @@ export interface DatabaseSchema {
   family_members: FamilyMember[];
   family_transactions: FamilyTransaction[];
   family_goals: FamilySharedGoal[];
+  password_resets?: PasswordResetRecord[];
 }
 
 const __dbFilename = fileURLToPath(import.meta.url);
@@ -291,6 +307,9 @@ class DatabaseStore {
         }
         if (!this.data.family_goals) {
           this.data.family_goals = [];
+        }
+        if (!this.data.password_resets) {
+          this.data.password_resets = [];
         }
         // Ensure demo user has sms fields if missing
         const demo = this.data.users?.find((u) => u.id === 'usr_demo_101');
@@ -1047,12 +1066,7 @@ class DatabaseStore {
   public findUserByEmail(email: string): User | undefined {
     const norm = String(email || '').toLowerCase().trim();
     if (!norm) return undefined;
-    return this.data.users.find(
-      (u) =>
-        u.email.toLowerCase().trim() === norm ||
-        (norm === 'ahmadmhaseeb88@gmail.com' && (u.email.toLowerCase().trim() === 'haseeb@gmail.com' || u.id === 'usr_haseeb_001')) ||
-        (norm === 'haseeb@gmail.com' && (u.email.toLowerCase().trim() === 'ahmadmhaseeb88@gmail.com' || u.id === 'usr_haseeb_001'))
-    );
+    return this.data.users.find((u) => u.email.toLowerCase().trim() === norm);
   }
 
   public findUserById(id: string): User | undefined {
@@ -1060,7 +1074,10 @@ class DatabaseStore {
   }
 
   public createUser(user: User): User {
-    this.data.users.push(user);
+    this.data.users.push({
+      ...user,
+      token_version: user.token_version || 1,
+    });
     this.persist();
     return user;
   }
@@ -1071,6 +1088,15 @@ class DatabaseStore {
     this.data.users[idx] = { ...this.data.users[idx], ...updates };
     this.persist();
     return this.data.users[idx];
+  }
+
+  public bumpTokenVersion(id: string): number {
+    const idx = this.data.users.findIndex((u) => u.id === id);
+    if (idx === -1) return 1;
+    const nextVersion = (this.data.users[idx].token_version || 1) + 1;
+    this.data.users[idx].token_version = nextVersion;
+    this.persist();
+    return nextVersion;
   }
 
   public touchUserActivity(id: string): void {
@@ -1094,12 +1120,57 @@ class DatabaseStore {
     this.data.semester_plans = this.data.semester_plans.filter((s) => s.user_id !== id);
     this.data.receipts = this.data.receipts.filter((r) => r.user_id !== id);
     this.data.subscriptions = this.data.subscriptions.filter((s) => s.user_id !== id);
+    this.data.sms_logs = (this.data.sms_logs || []).filter((l) => l.user_id !== id);
+    this.data.password_resets = (this.data.password_resets || []).filter((p) => p.user_id !== id);
+
+    // Clean up family groups owned by the deleted user and remove membership rows
+    const ownedGroupIds = new Set(
+      this.data.family_groups.filter((g) => g.owner_id === id).map((g) => g.id)
+    );
+    this.data.family_groups = this.data.family_groups.filter((g) => g.owner_id !== id);
+    this.data.family_members = this.data.family_members.filter(
+      (m) => m.user_id !== id && !ownedGroupIds.has(m.family_id)
+    );
+    this.data.family_transactions = this.data.family_transactions.filter(
+      (t) => !ownedGroupIds.has(t.family_id)
+    );
+    this.data.family_goals = this.data.family_goals.filter(
+      (g) => !ownedGroupIds.has(g.family_id)
+    );
+
     this.persist();
     return true;
   }
 
   public getAllUsers(): User[] {
     return this.data.users;
+  }
+
+  // Password Reset Records
+  public createPasswordReset(record: PasswordResetRecord): PasswordResetRecord {
+    if (!this.data.password_resets) this.data.password_resets = [];
+    // Invalidate previous active reset tokens for same user
+    this.data.password_resets = this.data.password_resets.filter((r) => r.user_id !== record.user_id);
+    this.data.password_resets.push(record);
+    this.persist();
+    return record;
+  }
+
+  public consumePasswordReset(email: string, tokenHash: string): PasswordResetRecord | undefined {
+    if (!this.data.password_resets) return undefined;
+    const normEmail = email.toLowerCase().trim();
+    const now = Date.now();
+    const match = this.data.password_resets.find(
+      (r) =>
+        r.email.toLowerCase().trim() === normEmail &&
+        r.token_hash === tokenHash &&
+        !r.used_at &&
+        new Date(r.expires_at).getTime() > now
+    );
+    if (!match) return undefined;
+    match.used_at = new Date().toISOString();
+    this.persist();
+    return match;
   }
 
   // Transactions
@@ -1593,6 +1664,111 @@ class DatabaseStore {
       totalSavingsGoalsTracked: this.data.goals.length,
       totalReceiptsProcessed: this.data.receipts.length,
       totalFamilyHubs: this.data.family_groups.length,
+    };
+  }
+
+  // Per-User Privacy Summary (strictly scoped to requesting user)
+  public getUserPrivacySummary(userId: string) {
+    return {
+      userId,
+      transactionsCount: this.getTransactions(userId).length,
+      budgetsCount: this.getBudgets(userId).length,
+      goalsCount: this.getGoals(userId).length,
+      billsCount: this.getBills(userId).length,
+      semesterPlansCount: this.getSemesterPlans(userId).length,
+      receiptsCount: this.getReceipts(userId).length,
+      smsLogsCount: this.getSmsLogs(userId).length,
+      subscriptionsCount: this.getSubscriptions(userId).length,
+      familyMemberOf: Boolean(this.getUserFamily(userId)),
+    };
+  }
+
+  /**
+   * Strict Row-Level Security (RLS) Repository Facade.
+   * Every read, write, update, and delete through db.scoped(actorUserId) is
+   * hard-bound to the authenticated user's unique ID and blocks cross-user access.
+   */
+  public scoped(actorUserId: string) {
+    if (!actorUserId) {
+      throw new Error('RLS_DENIED: Missing authenticated user ID');
+    }
+
+    const assertOwnership = (recordUserId: string) => {
+      if (recordUserId !== actorUserId) {
+        throw new Error('RLS_VIOLATION: Cross-user data access denied');
+      }
+    };
+
+    return {
+      userId: actorUserId,
+      getTransactions: () => this.getTransactions(actorUserId),
+      getTransactionById: (id: string) => this.getTransactionById(id, actorUserId),
+      createTransaction: (tx: Transaction) => {
+        assertOwnership(tx.user_id);
+        return this.createTransaction(tx);
+      },
+      updateTransaction: (id: string, updates: Partial<Transaction>) =>
+        this.updateTransaction(id, actorUserId, updates),
+      deleteTransaction: (id: string) => this.deleteTransaction(id, actorUserId),
+
+      getBudgets: () => this.getBudgets(actorUserId),
+      createBudget: (bg: Budget) => {
+        assertOwnership(bg.user_id);
+        return this.createBudget(bg);
+      },
+      updateBudget: (id: string, updates: Partial<Budget>) =>
+        this.updateBudget(id, actorUserId, updates),
+      deleteBudget: (id: string) => this.deleteBudget(id, actorUserId),
+
+      getGoals: () => this.getGoals(actorUserId),
+      createGoal: (goal: SavingsGoal) => {
+        assertOwnership(goal.user_id);
+        return this.createGoal(goal);
+      },
+      updateGoal: (id: string, updates: Partial<SavingsGoal>) =>
+        this.updateGoal(id, actorUserId, updates),
+      depositToGoal: (id: string, amount: number) =>
+        this.depositToGoal(id, actorUserId, amount),
+      deleteGoal: (id: string) => this.deleteGoal(id, actorUserId),
+
+      getBills: () => this.getBills(actorUserId),
+      createBill: (bill: BillReminder) => {
+        assertOwnership(bill.user_id);
+        return this.createBill(bill);
+      },
+      updateBill: (id: string, updates: Partial<BillReminder>) =>
+        this.updateBill(id, actorUserId, updates),
+      deleteBill: (id: string) => this.deleteBill(id, actorUserId),
+
+      getSemesterPlans: () => this.getSemesterPlans(actorUserId),
+      saveSemesterPlan: (plan: SemesterPlan) => {
+        assertOwnership(plan.user_id);
+        return this.saveSemesterPlan(plan);
+      },
+      deleteSemesterPlan: (id: string) => this.deleteSemesterPlan(id, actorUserId),
+
+      getReceipts: () => this.getReceipts(actorUserId),
+      getReceiptById: (id: string) => this.getReceiptById(id, actorUserId),
+      saveReceipt: (rc: Receipt) => {
+        assertOwnership(rc.user_id);
+        return this.saveReceipt(rc);
+      },
+      deleteReceipt: (id: string) => this.deleteReceipt(id, actorUserId),
+
+      getSubscriptions: () => this.getSubscriptions(actorUserId),
+      recordSubscription: (sub: SubscriptionRecord) => {
+        assertOwnership(sub.user_id);
+        return this.recordSubscription(sub);
+      },
+
+      getSmsLogs: () => this.getSmsLogs(actorUserId),
+      saveSmsLog: (log: SmsLog) => {
+        assertOwnership(log.user_id);
+        return this.saveSmsLog(log);
+      },
+      deleteSmsLog: (id: string) => this.deleteSmsLog(id, actorUserId),
+
+      getPrivacySummary: () => this.getUserPrivacySummary(actorUserId),
     };
   }
 }

@@ -119,12 +119,26 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, user }
       <aside className="hidden lg:flex flex-col w-64 border-r border-slate-200 bg-white shrink-0 min-h-[calc(100vh-4rem)] p-4">
         {/* User Profile Quick Card */}
         <div className="mb-4 p-3.5 rounded-2xl bg-gradient-to-br from-slate-50 to-slate-100/60 border border-slate-200/80 flex items-center gap-3 shadow-2xs">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-500 text-white font-black flex items-center justify-center text-sm shadow-sm">
-            {user.name.charAt(0).toUpperCase()}
-          </div>
+          {user.avatar_url ? (
+            <img
+              src={user.avatar_url}
+              alt={user.name}
+              referrerPolicy="no-referrer"
+              className="w-10 h-10 rounded-xl object-cover shadow-sm shrink-0"
+            />
+          ) : (
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-500 text-white font-black flex items-center justify-center text-sm shadow-sm shrink-0">
+              {user.name.charAt(0).toUpperCase()}
+            </div>
+          )}
           <div className="min-w-0 flex-1">
             <div className="text-xs font-bold text-slate-900 truncate">{user.name}</div>
             <div className="text-[11px] text-slate-500 truncate">{user.email || ''}</div>
+            {user.email_verified && (
+              <div className="text-[10px] font-bold text-emerald-700 mt-0.5">
+                {isEn ? 'Verified Gmail Vault' : 'تصدیق شدہ نجی کھاتہ'}
+              </div>
+            )}
           </div>
         </div>
 

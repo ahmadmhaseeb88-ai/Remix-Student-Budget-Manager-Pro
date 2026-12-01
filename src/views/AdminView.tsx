@@ -125,8 +125,8 @@ export const AdminView: React.FC<AdminViewProps> = ({ user }) => {
           </div>
           <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
             {isEn
-              ? 'Live count of all users using PaisaTrack AI, active sessions, and EasyPaisa payment approvals.'
-              : 'پیسہ ٹریک AI استعمال کرنے والے تمام صارفین، فعال سیشنز اور ایزی پیسہ ادائیگیوں کی تصدیق۔'}
+              ? 'Privacy-preserving overview: aggregate user counts, anonymized roster, and EasyPaisa payment approvals.'
+              : 'پرائیویسی محفوظ ایڈمن کنسول: صارفین کی تعداد، فعال سیشنز اور ایزی پیسہ ادائیگیوں کی تصدیق۔'}
           </p>
         </div>
 
@@ -139,11 +139,18 @@ export const AdminView: React.FC<AdminViewProps> = ({ user }) => {
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             <span>{isEn ? 'Refresh' : 'ریفریش'}</span>
           </button>
-          <span className="text-xs font-bold px-3 py-1.5 rounded-xl bg-indigo-50 text-indigo-700 border border-indigo-200/60">
-            Admin / Owner
+          <span className="text-xs font-bold px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200/60">
+            Privacy-Safe Admin
           </span>
         </div>
       </div>
+
+      {data?.privacyPolicy && (
+        <div className="p-3.5 rounded-xl bg-indigo-50/70 border border-indigo-200/80 text-indigo-900 text-xs font-medium flex items-center gap-2">
+          <ShieldCheck className="w-4 h-4 text-indigo-600 shrink-0" />
+          <span>{data.privacyPolicy}</span>
+        </div>
+      )}
 
       {error && (
         <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs">

@@ -92,7 +92,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
             onClick={() => onOpenAuth('register')}
             className="w-full sm:w-auto bg-emerald-600 hover:bg-emerald-700 text-white font-black text-sm px-6 py-3.5 rounded-2xl shadow-md shadow-emerald-600/20 active:scale-95 transition-all flex items-center justify-center gap-2"
           >
-            <span>{isEn ? 'Create Free Account' : 'مفت نیا کھاتہ بنائیں'}</span>
+            <span>{isEn ? 'Continue with Google / Sign Up' : 'گوگل یا ای میل سے نیا کھاتہ بنائیں'}</span>
             <ArrowRight className="w-4 h-4" />
           </button>
 
@@ -101,14 +101,17 @@ export const LandingView: React.FC<LandingViewProps> = ({
             className="w-full sm:w-auto bg-white border border-slate-200 hover:bg-slate-50 text-slate-800 font-bold text-sm px-6 py-3.5 rounded-2xl shadow-xs transition-all flex items-center justify-center gap-2"
           >
             <ShieldCheck className="w-4 h-4 text-emerald-600" />
-            <span>{isEn ? 'Sign In to Your Account' : 'اپنے اکاؤنٹ میں لاگ ان کریں'}</span>
+            <span>{isEn ? 'Sign In to Your Private Vault' : 'اپنے نجی اکاؤنٹ میں لاگ ان کریں'}</span>
           </button>
         </div>
 
         {/* Trust Badges */}
         <div className="mt-8 flex flex-wrap items-center justify-center gap-5 text-xs text-slate-500 font-medium">
           <span className="flex items-center gap-1.5">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600" /> {isEn ? 'PKR & Multi-Currency' : 'پاکستانی روپیہ سپورٹ'}
+            <CheckCircle2 className="w-4 h-4 text-emerald-600" /> {isEn ? 'Google Gmail Sign-In' : 'گوگل جی میل لاگ ان'}
+          </span>
+          <span className="flex items-center gap-1.5">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600" /> {isEn ? 'Strict Private Account Isolation' : 'مکمل ذاتی پرائیویسی'}
           </span>
           <span className="flex items-center gap-1.5">
             <CheckCircle2 className="w-4 h-4 text-emerald-600" /> {isEn ? 'EasyPaisa & JazzCash SMS Logger' : 'EasyPaisa و JazzCash'}

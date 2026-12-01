@@ -12,35 +12,42 @@ import {
   SmsLog,
   FamilyHubResponse,
   UsageStats,
+  PrivacySummary,
 } from '../types';
 
-const TOKEN_KEY = 'budget_pro_token';
-const USER_KEY = 'budget_pro_user';
+// Strictly keep auth tokens and user PII out of localStorage/sessionStorage.
+// Persistent session restoration happens securely via the server-set HttpOnly cookie.
+let memoryToken: string | null = null;
+let memoryUser: User | null = null;
+
+// Purge any legacy client-side tokens from earlier builds
+try {
+  if (typeof window !== 'undefined' && window.localStorage) {
+    window.localStorage.removeItem('budget_pro_token');
+    window.localStorage.removeItem('budget_pro_user');
+  }
+} catch {
+  // Ignore storage restrictions
+}
 
 export const api = {
-  // Token and Auth State
+  // Token and Auth State (Memory only)
   getToken(): string | null {
-    return localStorage.getItem(TOKEN_KEY);
+    return memoryToken;
   },
 
   setAuth(token: string, user: User) {
-    localStorage.setItem(TOKEN_KEY, token);
-    localStorage.setItem(USER_KEY, JSON.stringify(user));
+    memoryToken = token;
+    memoryUser = user;
   },
 
   clearAuth() {
-    localStorage.removeItem(TOKEN_KEY);
-    localStorage.removeItem(USER_KEY);
+    memoryToken = null;
+    memoryUser = null;
   },
 
   getCachedUser(): User | null {
-    const raw = localStorage.getItem(USER_KEY);
-    if (!raw) return null;
-    try {
-      return JSON.parse(raw);
-    } catch {
-      return null;
-    }
+    return memoryUser;
   },
 
   // Base request handler
@@ -48,6 +55,7 @@ export const api = {
     const token = this.getToken();
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
+      'X-Requested-With': 'XMLHttpRequest',
       ...(options.headers as Record<string, string>),
     };
 
@@ -57,6 +65,7 @@ export const api = {
 
     const response = await fetch(`/api${endpoint}`, {
       ...options,
+      credentials: 'include',
       headers,
     });
 
@@ -84,13 +93,38 @@ export const api = {
     }
 
     if (!response.ok) {
-      if (response.status === 401 && !endpoint.includes('/auth/login') && !endpoint.includes('/auth/register')) {
+      if (
+        response.status === 401 &&
+        !endpoint.includes('/auth/login') &&
+        !endpoint.includes('/auth/register') &&
+        !endpoint.includes('/auth/google')
+      ) {
         this.clearAuth();
       }
-      throw new Error(data?.error || `Request failed with status ${response.status}`);
+      const err: any = new Error(data?.error || `Request failed with status ${response.status}`);
+      if (data?.code) err.code = data.code;
+      throw err;
     }
 
     return data as T;
+  },
+
+  // Google Gmail OAuth 2.0 endpoints
+  async googleStatus(): Promise<{ configured: boolean; callbackUrl: string }> {
+    return this.request<{ configured: boolean; callbackUrl: string }>('/auth/google/status');
+  },
+
+  async getGoogleAuthUrl(): Promise<{ url: string; callbackUrl: string }> {
+    return this.request<{ url: string; callbackUrl: string }>('/auth/google/url');
+  },
+
+  async exchangeGoogleCode(code: string): Promise<{ token: string; user: User; message: string }> {
+    const res = await this.request<{ token: string; user: User; message: string }>('/auth/google/exchange', {
+      method: 'POST',
+      body: JSON.stringify({ code }),
+    });
+    this.setAuth(res.token, res.user);
+    return res;
   },
 
   // Auth endpoints
@@ -112,10 +146,42 @@ export const api = {
     return res;
   },
 
-  async getMe(): Promise<{ user: User }> {
-    const res = await this.request<{ user: User }>('/auth/me');
-    localStorage.setItem(USER_KEY, JSON.stringify(res.user));
-    return res;
+  async logout(): Promise<{ message: string }> {
+    try {
+      return await this.request<{ message: string }>('/auth/logout', {
+        method: 'POST',
+      });
+    } finally {
+      this.clearAuth();
+    }
+  },
+
+  async logoutAllDevices(): Promise<{ message: string }> {
+    try {
+      return await this.request<{ message: string }>('/auth/logout-all', {
+        method: 'POST',
+      });
+    } finally {
+      this.clearAuth();
+    }
+  },
+
+  async getMe(): Promise<{ user: User; token?: string; sessionExpiresAt?: string }> {
+    const res = await this.request<{ user: User; token?: string; sessionExpiresAt?: string }>('/auth/me');
+    const enrichedUser = {
+      ...res.user,
+      sessionExpiresAt: res.sessionExpiresAt || res.user.sessionExpiresAt,
+    };
+    if (res.token) {
+      this.setAuth(res.token, enrichedUser);
+    } else {
+      memoryUser = enrichedUser;
+    }
+    return { ...res, user: enrichedUser };
+  },
+
+  async getPrivacyOverview(): Promise<PrivacySummary> {
+    return this.request<PrivacySummary>('/auth/privacy');
   },
 
   async updateProfile(payload: Partial<User>): Promise<{ user: User; message: string }> {
@@ -123,15 +189,23 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify(payload),
     });
-    localStorage.setItem(USER_KEY, JSON.stringify(res.user));
+    memoryUser = res.user;
     return res;
   },
 
-  async changePassword(payload: any): Promise<{ message: string }> {
-    return this.request<{ message: string }>('/auth/password', {
+  async changePassword(payload: {
+    current_password?: string;
+    new_password: string;
+    confirm_password: string;
+  }): Promise<{ message: string; token?: string; user?: User }> {
+    const res = await this.request<{ message: string; token?: string; user?: User }>('/auth/password', {
       method: 'PUT',
       body: JSON.stringify(payload),
     });
+    if (res.token && res.user) {
+      this.setAuth(res.token, res.user);
+    }
+    return res;
   },
 
   async forgotPassword(email: string): Promise<{ message: string }> {
@@ -141,10 +215,22 @@ export const api = {
     });
   },
 
-  async deleteAccount(password: string): Promise<{ message: string }> {
+  async resetPassword(payload: {
+    email: string;
+    reset_code: string;
+    new_password: string;
+    confirm_password: string;
+  }): Promise<{ message: string }> {
+    return this.request<{ message: string }>('/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async deleteAccount(payload: { password?: string; confirm_email?: string }): Promise<{ message: string }> {
     const res = await this.request<{ message: string }>('/auth/account', {
       method: 'DELETE',
-      body: JSON.stringify({ password }),
+      body: JSON.stringify(payload),
     });
     this.clearAuth();
     return res;

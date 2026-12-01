@@ -13,8 +13,38 @@ export interface User {
   plan_expires_at?: string;
   phone_number?: string;
   sms_webhook_token?: string;
+  auth_provider?: 'local' | 'google' | 'hybrid';
+  email_verified?: boolean;
+  avatar_url?: string;
+  sessionExpiresAt?: string;
   last_active_at?: string;
   created_at: string;
+}
+
+export interface PrivacySummary {
+  user: User;
+  isolation: {
+    userId: string;
+    transactionsCount: number;
+    budgetsCount: number;
+    goalsCount: number;
+    billsCount: number;
+    semesterPlansCount: number;
+    receiptsCount: number;
+    smsLogsCount: number;
+    subscriptionsCount: number;
+    familyMemberOf: boolean;
+  };
+  session: {
+    expiresAt: string | null;
+    tokenVersion: number;
+    authMethod: 'google_oauth' | 'password';
+  };
+  securityArchitecture: {
+    rlsIsolation: string;
+    adminAccess: string;
+    sessionTransport: string;
+  };
 }
 
 export interface UsageStats {
@@ -22,8 +52,8 @@ export interface UsageStats {
   activeNow: number;
   activeToday: number;
   newToday: number;
-  totalTransactions: number;
-  totalFamilyHubs: number;
+  totalTransactions?: number;
+  totalFamilyHubs?: number;
 }
 
 export interface SmsLog {

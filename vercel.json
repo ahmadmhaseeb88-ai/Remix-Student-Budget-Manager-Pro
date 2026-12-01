@@ -17,7 +17,15 @@
       "destination": "/api/index"
     },
     {
-      "source": "/((?!api/).*)",
+      "source": "/auth/google/callback",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/auth/google/callback/",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/((?!api/|auth/google/callback).*)",
       "destination": "/index.html"
     }
   ]
